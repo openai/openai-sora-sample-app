@@ -6,6 +6,7 @@ import {
 } from "react";
 import { fetchVideoContent } from "../services/soraApi";
 import type { VideoItem } from "../utils/video";
+import { isCompletedStatus } from "../utils/video";
 
 type UseThumbnailsOptions = {
   items: VideoItem[];
@@ -38,7 +39,11 @@ const useThumbnails = ({ items }: UseThumbnailsOptions): ThumbnailMap => {
   useEffect(() => {
     if (!items.length) return;
 
-    const validIds = new Set(items.map((it) => it?.id).filter((id): id is string => Boolean(id)));
+    const validIds = new Set(
+      items
+        .filter((it) => it?.id && isCompletedStatus(it.status))
+        .map((it) => it.id as string)
+    );
     Object.keys(inFlightRef.current).forEach((id) => {
       if (!validIds.has(id)) {
         delete inFlightRef.current[id];
@@ -62,7 +67,7 @@ const useThumbnails = ({ items }: UseThumbnailsOptions): ThumbnailMap => {
 
     for (const item of items) {
       const id = item?.id;
-      if (!id) continue;
+      if (!id || !isCompletedStatus(item.status)) continue;
       if (thumbnailsRef.current[id]) continue;
       if (inFlightRef.current[id]) continue;
       inFlightRef.current[id] = fetchThumbnail(id)
@@ -73,7 +78,8 @@ const useThumbnails = ({ items }: UseThumbnailsOptions): ThumbnailMap => {
             return { ...prev, [id]: url };
           });
         })
-        .catch(() => {
+        .catch((error) => {
+          console.warn("Thumbnail fetch failed", { id, error });
           // ignore thumbnail failures
         })
         .finally(() => {

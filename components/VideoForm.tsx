@@ -6,7 +6,7 @@ import {
   useState,
   type ChangeEvent,
 } from "react";
-import { ImageIcon, Loader2, Sparkles, Wand2, X } from "lucide-react";
+import { ImageIcon, Info, Loader2, Sparkles, Wand2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -36,7 +36,7 @@ import {
   type SoraModel,
   type SoraSeconds,
 } from "../utils/video";
-import type { ImagePreviewMeta } from "../hooks/useVideoForm";
+import type { ImageHandlingMode, ImagePreviewMeta } from "../hooks/useVideoForm";
 import type { GeneratedImageSuggestion } from "@/types/generated";
 
 type AsyncMaybe = void | Promise<unknown>;
@@ -44,6 +44,29 @@ type AsyncMaybe = void | Promise<unknown>;
 const VERSION_OPTIONS = [1, 2, 3, 4];
 
 type OrientationId = "portrait" | "landscape";
+
+const IMAGE_MODE_OPTIONS: { id: ImageHandlingMode; label: string; helper: string }[] = [
+  {
+    id: "crop",
+    label: "Crop to fit",
+    helper: "Crop the image to the selected aspect ratio (default).",
+  },
+  {
+    id: "ai-reframe",
+    label: "AI reframe",
+    helper: "Use AI to extend the background to the target aspect ratio (may add detail when upscaling).",
+  },
+  {
+    id: "subject-cutout",
+    label: "Subject cutout + AI background",
+    helper: "Isolate the subject, generate a fresh background to fit, and composite with soft edges.",
+  },
+  {
+    id: "subject-cutout-ai-composite",
+    label: "Subject cutout + AI composite",
+    helper: "Send subject + mask to OpenAI Images to blend background and subject directly.",
+  },
+];
 
 const formatSizeKey = (orientation: OrientationId, sizeValue: string) =>
   `${orientation}|${sizeValue}`;
@@ -128,11 +151,21 @@ export interface VideoFormProps {
   onGeneratePrompt?: () => AsyncMaybe;
   generatingPrompt?: boolean;
   submitting: boolean;
+  preprocessingImage?: boolean;
+  imagePrepProgress?: string;
   canSubmit: boolean;
   generatingTitle: boolean;
   currentTitle: string;
   batchProgress: BatchProgressState | null;
   remixDisabled: boolean;
+  imageHandlingMode: ImageHandlingMode;
+  onImageHandlingModeChange: (mode: ImageHandlingMode) => void;
+  imagePrepStatus?: {
+    label: string;
+    tone?: "success" | "warning" | "info";
+    mode?: string;
+  } | null;
+  imagePrepNotice?: string;
 }
 
 const VideoForm = ({
@@ -164,11 +197,17 @@ const VideoForm = ({
   onGeneratePrompt,
   generatingPrompt = false,
   submitting,
+  preprocessingImage = false,
+  imagePrepProgress = "",
   canSubmit,
   generatingTitle,
   currentTitle,
   batchProgress,
   remixDisabled,
+  imageHandlingMode,
+  onImageHandlingModeChange,
+  imagePrepStatus,
+  imagePrepNotice,
 }: VideoFormProps) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const versionValue = useMemo(() => {
@@ -236,9 +275,23 @@ const VideoForm = ({
 
   const promptHasImage = Boolean(imagePreviewUrl);
 
+  const getPrepBadgeClass = (tone?: string) => {
+    if (tone === "success") {
+      return "border-emerald-500/50 bg-emerald-500/10 text-emerald-700";
+    }
+    if (tone === "warning") {
+      return "border-amber-500/60 bg-amber-500/10 text-amber-700";
+    }
+    if (tone === "info") {
+      return "border-slate-400/60 bg-slate-500/10 text-slate-700";
+    }
+    return "border-border/70 bg-muted/60 text-foreground";
+  };
+
   return (
-    <Card className="flex h-full flex-col overflow-hidden border-none  shadow-none">
-      <CardContent className="flex flex-1 min-h-0 flex-col overflow-y-auto space-y-6 px-0">
+    <TooltipProvider delayDuration={150}>
+      <Card className="flex h-full flex-col overflow-hidden border-none  shadow-none">
+        <CardContent className="flex flex-1 min-h-0 flex-col overflow-y-auto space-y-6 px-0">
         <section className="rounded-xl border border-border/60 bg-card/80 p-5 shadow-none backdrop-blur-sm">
           <div className="flex flex-col gap-5">
             <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
@@ -267,7 +320,7 @@ const VideoForm = ({
                 <div className="relative w-full">
                   {promptHasImage ? (
                     <div className="absolute left-5 top-5 flex gap-3">
-                      <div className="h-16 w-16 overflow-hidden rounded-lg border border-border/50 bg-card/40">
+                      <div className="relative h-16 w-16 overflow-hidden rounded-lg border border-border/50 bg-card/40">
                         {imagePreviewUrl ? (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img
@@ -275,6 +328,16 @@ const VideoForm = ({
                             alt="Prompt reference"
                             className="h-full w-full object-cover"
                           />
+                        ) : null}
+                        {imagePrepStatus ? (
+                          <span
+                            className={cn(
+                              "pointer-events-none absolute left-1 top-1 max-w-[calc(100%-8px)] truncate rounded-full border px-2 py-[2px] text-[10px] leading-tight shadow-sm",
+                              getPrepBadgeClass(imagePrepStatus.tone)
+                            )}
+                          >
+                            {imagePrepStatus.label}
+                          </span>
                         ) : null}
                       </div>
                     </div>
@@ -299,10 +362,29 @@ const VideoForm = ({
                     <X className="h-4 w-4" />
                   </Button>
 
-                  {imagePreviewMeta ? (
-                    <p className="text-xs text-muted-foreground pb-2 pl-2">
-                      {imagePreviewMeta.name} • {imagePreviewMeta.width}x
-                      {imagePreviewMeta.height}
+                  {imagePreviewMeta || imagePrepStatus ? (
+                    <div className="flex flex-wrap items-center gap-2 pb-2 pl-2">
+                      {imagePreviewMeta ? (
+                        <p className="text-xs text-muted-foreground">
+                          {imagePreviewMeta.name} • {imagePreviewMeta.width}x
+                          {imagePreviewMeta.height}
+                        </p>
+                      ) : null}
+                      {imagePrepStatus ? (
+                        <span
+                          className={cn(
+                            "rounded-full border px-2 py-0.5 text-[11px]",
+                            getPrepBadgeClass(imagePrepStatus.tone)
+                          )}
+                        >
+                          {imagePrepStatus.label}
+                        </span>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {imagePrepNotice ? (
+                    <p className="pl-2 text-xs text-amber-600">
+                      {imagePrepNotice}
                     </p>
                   ) : null}
                 </div>
@@ -332,6 +414,59 @@ const VideoForm = ({
                       <ImageIcon className="h-4 w-4" />
                       Add image
                     </InputGroupButton>
+
+                    <div className="flex items-center gap-2">
+                      <Select
+                        value={imageHandlingMode}
+                        onValueChange={(value) =>
+                          onImageHandlingModeChange(value as ImageHandlingMode)
+                        }
+                        disabled={remixDisabled}
+                      >
+                        <SelectTrigger className={CONTROL_TRIGGER_CLASS}>
+                          <div className={CONTROL_TRIGGER_CONTENT_CLASS}>
+                            <span className={CONTROL_TRIGGER_LABEL_CLASS}>
+                              Image handling
+                            </span>
+                            <div className={CONTROL_TRIGGER_VALUE_CLASS}>
+                              <SelectValue placeholder="Image handling" />
+                            </div>
+                          </div>
+                        </SelectTrigger>
+                        <SelectContent className={CONTROL_CONTENT_CLASS}>
+                          <div className="px-3 py-2 text-[11px] uppercase tracking-wide text-muted-foreground">
+                            Image handling
+                          </div>
+                          {IMAGE_MODE_OPTIONS.map((option) => (
+                            <SelectItem key={option.id} value={option.id}>
+                              <div className="flex flex-col">
+                                <span>{option.label}</span>
+                                <span className="text-[11px] text-muted-foreground">
+                                  {option.helper}
+                                </span>
+                              </div>
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <button
+                            type="button"
+                            className="flex h-8 w-8 items-center justify-center rounded-full border border-border/60 bg-card text-muted-foreground transition hover:text-foreground"
+                            aria-label="Image handling options"
+                          >
+                            <Info className="h-4 w-4" />
+                          </button>
+                        </TooltipTrigger>
+                        <TooltipContent className="max-w-xs rounded-md border border-border bg-card/95 px-3 py-2 text-xs text-muted-foreground shadow-none">
+                          When the image aspect ratio differs from the video size, AI
+                          reframe expands the background instead of cropping. The subject cutout
+                          option preserves the foreground and lets AI paint a new background to fit.
+                          If either step fails, we fall back to a safe crop.
+                        </TooltipContent>
+                      </Tooltip>
+                    </div>
 
                     <div className="flex min-w-max items-center gap-2">
                       <Select
@@ -460,7 +595,14 @@ const VideoForm = ({
               </InputGroup>
             </div>
 
-            <TooltipProvider delayDuration={150}>
+            {preprocessingImage ? (
+              <div className="flex items-center gap-2 text-xs text-muted-foreground px-1">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <span>{imagePrepProgress || "Preparing image for the selected aspect ratio…"}</span>
+              </div>
+            ) : null}
+
+                <TooltipProvider delayDuration={150}>
               <div className="flex flex-col md:flex-row md:items-center justify-end gap-2">
                 <Tooltip>
                   <TooltipTrigger asChild>
@@ -523,11 +665,11 @@ const VideoForm = ({
                   onClick={() => {
                     void onSubmit();
                   }}
-                  disabled={submitting || !canSubmit}
+                  disabled={submitting || preprocessingImage || !canSubmit}
                   size="lg"
                   className="rounded-full px-6 text-xs font-semibold md:text-sm"
                 >
-                  {submitting ? (
+                  {submitting || preprocessingImage ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
                     <Wand2 className="h-4 w-4" />
@@ -611,7 +753,8 @@ const VideoForm = ({
           ) : null}
         </div>
       </CardContent>
-    </Card>
+      </Card>
+    </TooltipProvider>
   );
 };
 

@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/empty";
 import { cn } from "@/lib/utils";
 import VideoCard from "./VideoCard";
+import ProcessingProgress from "./ProcessingProgress";
 import { isCompletedStatus, type VideoItem } from "../utils/video";
 
 type AsyncMaybe = void | Promise<unknown>;
@@ -34,6 +35,7 @@ export interface VideoSidebarProps {
   previewState: SidebarPreviewState;
   isMobileOpen: boolean;
   onMobileClose: () => void;
+  onShowImage?: (url: string, label?: string, title?: string) => void;
 }
 
 const VideoSidebar = ({
@@ -51,6 +53,7 @@ const VideoSidebar = ({
   previewState,
   isMobileOpen,
   onMobileClose,
+  onShowImage,
 }: VideoSidebarProps) => {
   const hasDownloadable = useMemo(
     () =>
@@ -125,6 +128,7 @@ const VideoSidebar = ({
           </div>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto bg-muted/40 px-3 py-4">
+          <ProcessingProgress items={items} />
           {items.length === 0 ? (
             <div className="flex h-full items-center justify-center px-2 py-6">
               <Empty className="max-w-sm border-none bg-transparent shadow-none">
@@ -156,6 +160,7 @@ const VideoSidebar = ({
                   isRefreshing={Boolean(refreshingMap[item.id])}
                   isPreviewing={previewState.previewingId === item.id}
                   previewLoading={previewState.previewLoading}
+                  onShowImage={onShowImage}
                 />
               ))}
             </div>

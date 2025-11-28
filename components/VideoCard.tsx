@@ -39,6 +39,7 @@ export interface VideoCardProps {
   isRefreshing: boolean;
   isPreviewing: boolean;
   previewLoading: boolean;
+  onShowImage?: (url: string, label?: string, title?: string) => void;
 }
 
 const extractErrorReason = (error: unknown): string | undefined => {
@@ -111,6 +112,7 @@ const VideoCard = ({
   isRefreshing,
   isPreviewing,
   previewLoading,
+  onShowImage,
 }: VideoCardProps) => {
   const [copiedKey, setCopiedKey] = useState<"id" | "prompt" | null>(null);
   const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -257,6 +259,67 @@ const VideoCard = ({
     item.model || null,
     item.size || null,
   ].filter(Boolean) as string[];
+
+  const renderImagePreview = (
+    label: string,
+    url: string | null | undefined
+  ) => {
+    if (!url) return null;
+    return (
+      <button
+        type="button"
+        className="group flex flex-col gap-1 text-left"
+        onClick={() => {
+          if (onShowImage && url) {
+            onShowImage(url, label, item.title);
+          }
+        }}
+      >
+        <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
+          {label}
+        </span>
+        <div className="overflow-hidden rounded-lg border border-border/60 bg-card/60 transition group-hover:border-border">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={url}
+            alt={label}
+            className="h-24 w-full object-cover"
+            loading="lazy"
+          />
+        </div>
+      </button>
+    );
+  };
+
+  const getImageModeMeta = (mode: string | null | undefined) => {
+    const value = (mode || "").toLowerCase();
+    if (!value) return null;
+    if (value.startsWith("subject-cutout")) {
+      return { label: "Subject + AI background", className: "bg-sky-500/15 text-sky-600 border-sky-500/40" };
+    }
+    if (value.includes("subject-fallback-reframe")) {
+      return { label: "Fallback to AI reframe", className: "bg-amber-500/15 text-amber-600 border-amber-500/40" };
+    }
+    if (value.includes("subject-fallback-crop")) {
+      return { label: "Fallback (crop)", className: "bg-amber-500/15 text-amber-600 border-amber-500/40" };
+    }
+    if (value.startsWith("ai-reframe")) {
+      return { label: "AI reframe", className: "bg-emerald-500/15 text-emerald-600 border-emerald-500/40" };
+    }
+    if (value.includes("crop-fallback")) {
+      return { label: "Fallback (crop)", className: "bg-amber-500/15 text-amber-600 border-amber-500/40" };
+    }
+    if (value.includes("original-fallback")) {
+      return { label: "Fallback (original)", className: "bg-amber-500/15 text-amber-600 border-amber-500/40" };
+    }
+    if (value.includes("aspect-match")) {
+      return { label: "Aspect matched (no reframe)", className: "bg-slate-500/15 text-slate-600 border-slate-500/40" };
+    }
+    if (value.includes("crop")) {
+      return { label: "Cropped", className: "bg-slate-500/15 text-slate-600 border-slate-500/40" };
+    }
+    return { label: value, className: "bg-slate-500/10 text-slate-700 border-slate-500/30" };
+  };
   const storedPrompt =
     typeof item.prompt === "string" ? item.prompt.trim() : "";
   const fallbackPrompt = ensurePrompt(item, "");
@@ -384,6 +447,32 @@ const VideoCard = ({
                         {chip}
                       </span>
                     ))}
+                  </div>
+                ) : null}
+                {(item.uploaded_image_url || item.used_image_url) ? (
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-2 gap-2">
+      {renderImagePreview("Original image", item.uploaded_image_url)}
+      {renderImagePreview("Processed image", item.used_image_url)}
+    </div>
+                    {getImageModeMeta(item.image_processing_mode) ? (
+                      <div className="flex items-center gap-2 text-[11px]">
+                        <span className="text-muted-foreground">Image mode:</span>
+                        <span
+                          className={cn(
+                            "rounded-full border px-2 py-0.5",
+                            getImageModeMeta(item.image_processing_mode)?.className
+                          )}
+                        >
+                          {getImageModeMeta(item.image_processing_mode)?.label}
+                        </span>
+                        {getImageModeMeta(item.image_processing_mode)?.label?.startsWith("Fallback") ? (
+                          <span className="text-amber-600">
+                            Reframe failed — using fallback image.
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </div>
                 ) : null}
                 {showCompletedMeta()}

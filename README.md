@@ -16,6 +16,7 @@ Features:
 - Auto-title runs so finished clips stay recognizable.
 - Automatically optimize prompts.
 - Generate starter imagery with `gpt-image-1` to use as image inputs.
+- Image handling options to fix aspect mismatches (crop, AI reframe, subject cutout + AI background, subject cutout + AI composite) before sending to Sora.
 - Preview, download, remix, or retry completed runs directly from the history panel.
 - Persist preferences and run history in `localStorage` so refreshes do not wipe context.
 
@@ -68,7 +69,7 @@ This sample app highlights common Sora workflows and wraps each one in a small U
 ### Generate new videos
 
 - Fill in your prompt, choose a Sora model (`sora-2` or `sora-2-pro`), aspect ratio, and duration (4s, 8s, or 12s).
-- Optionally upload an image; the app crops it to the chosen aspect ratio before sending it along as `input_reference`.
+- Optionally upload an image and select how to handle the aspect ratio (see “Image handling options” below). The prepared image is sent as `input_reference`.
 - Submit one or many variations at once via **Versions Count**. The sidebar polls `/videos/{id}` until each job completes.
 
 ### Remix existing runs
@@ -84,6 +85,13 @@ Use **Generate prompt** to call the Responses API to optimize your prompt for th
 
 - Let `gpt-image-1` propose stills aligned with your prompt. Choose the one you like and send it as the next `input_reference`.
 - Swap between generated and uploaded imagery without losing form state.
+
+### Image handling options (4 modes)
+
+- **Crop to fit**: Simple crop to the target aspect ratio. Fastest and most reliable; no AI involved.
+- **AI reframe (outpaint)**: Keep the original image and extend the background to the target ratio with OpenAI Images.
+- **Subject cutout + AI background**: AI cuts out the subject, generates only a background plate, then the client canvas composites locally (center placement with soft feather and shadow).
+- **Subject cutout + AI composite**: AI cuts out the subject and performs background generation + blending in one Images edit call, returning a fully composited frame; client only resizes if needed. Falls back to the local composite path if the server composite fails.
 
 ### Run management
 

@@ -22,13 +22,21 @@ import {
   type VideoItem,
   type SoraSeconds,
 } from "../utils/video";
-import { cropImageToCover, dataUrlToFile, fetchImageAsFile } from "../utils/image";
+import {
+  cropImageToCover,
+  dataUrlToFile,
+  fetchImageAsFile,
+  readImageDimensions,
+  type ImageDimensions,
+} from "../utils/image";
 
 export interface ImagePreviewMeta {
   name: string;
   width: number;
   height: number;
 }
+
+export type ImageHandlingMode = "crop" | "ai-reframe" | "subject-cutout" | "subject-cutout-ai-composite";
 
 export interface UseVideoFormResult {
   prompt: string;
@@ -44,15 +52,20 @@ export interface UseVideoFormResult {
   remixId: string;
   setRemixId: Dispatch<SetStateAction<string>>;
   imageFile: File | null;
+  originalImageFile: File | null;
   imagePreviewUrl: string | null;
   imagePreviewMeta: ImagePreviewMeta | null;
+  originalImageMeta: ImageDimensions | null;
   handleImageSelect: (event: ChangeEvent<HTMLInputElement>) => Promise<void>;
   applyImageFile: (file: File | null, currentSize?: string) => Promise<void>;
   handleGeneratedImageDataUrl: (dataUrl: string, filename?: string, currentSize?: string) => Promise<void>;
   handleGeneratedImageUrl: (url: string, filename?: string, currentSize?: string) => Promise<void>;
+  applyPreparedImage: (file: File | null, meta?: Partial<ImagePreviewMeta>) => Promise<void>;
   clearForm: () => void;
   applyVideoToForm: (item: Partial<VideoItem> | null, currentPrompt?: string) => void;
   sizeOptionGroups: SizeOptionGroups;
+  imageHandlingMode: ImageHandlingMode;
+  setImageHandlingMode: Dispatch<SetStateAction<ImageHandlingMode>>;
 }
 
 const useVideoForm = (): UseVideoFormResult => {
@@ -63,9 +76,15 @@ const useVideoForm = (): UseVideoFormResult => {
   const [versionsCount, setVersionsCount] = usePersistedState<number>("sora.versions", 1);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [originalImageFile, setOriginalImageFile] = useState<File | null>(null);
+  const [originalImageMeta, setOriginalImageMeta] = useState<ImageDimensions | null>(null);
   const [remixId, setRemixId] = useState<string>("");
   const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
   const [imagePreviewMeta, setImagePreviewMeta] = useState<ImagePreviewMeta | null>(null);
+  const [imageHandlingMode, setImageHandlingMode] = usePersistedState<ImageHandlingMode>(
+    "sora.imageMode",
+    "subject-cutout-ai-composite"
+  );
+  const hasForcedImageModeRef = useRef(false);
 
   const resolvedModel = sanitizeModel(model);
   useEffect(() => {
@@ -102,6 +121,20 @@ const useVideoForm = (): UseVideoFormResult => {
     }
   }, [imagePreviewUrl]);
 
+  useEffect(() => {
+    if (imageHandlingMode === "crop") {
+      lastCroppedImageKeyRef.current = null;
+    }
+  }, [imageHandlingMode]);
+
+  useEffect(() => {
+    if (hasForcedImageModeRef.current) return;
+    if (imageHandlingMode !== "subject-cutout-ai-composite") {
+      setImageHandlingMode("subject-cutout-ai-composite");
+    }
+    hasForcedImageModeRef.current = true;
+  }, [imageHandlingMode, setImageHandlingMode]);
+
   const applyCroppedImage = useCallback(async (file: File, sizeStr: string) => {
     const key = `${file.name || "file"}-${file.lastModified || ""}-${sizeStr}`;
     if (lastCroppedImageKeyRef.current === key) return;
@@ -126,12 +159,44 @@ const useVideoForm = (): UseVideoFormResult => {
     }
   }, []);
 
+  const applyPreparedImage = useCallback(async (file: File | null, meta?: Partial<ImagePreviewMeta>) => {
+    if (!file) {
+      setImageFile(null);
+      clearImagePreview();
+      return;
+    }
+
+    setImageFile(file);
+    if (meta?.width && meta?.height) {
+      setImagePreviewMeta({
+        name: meta.name ?? file.name,
+        width: meta.width,
+        height: meta.height,
+      });
+    } else {
+      setImagePreviewMeta(null);
+    }
+
+    const nextUrl = URL.createObjectURL(file);
+    setImagePreviewUrl((prevUrl) => {
+      if (prevUrl) URL.revokeObjectURL(prevUrl);
+      return nextUrl;
+    });
+  }, [clearImagePreview]);
+
   const applyImageFile = useCallback(async (file: File | null, currentSize = resolvedSize) => {
     if (!file) {
       setImageFile(null);
       setOriginalImageFile(null);
       clearImagePreview();
+      setOriginalImageMeta(null);
       return;
+    }
+    try {
+      const dimensions = await readImageDimensions(file);
+      setOriginalImageMeta(dimensions);
+    } catch {
+      setOriginalImageMeta(null);
     }
     setOriginalImageFile(file);
     await applyCroppedImage(file, currentSize);
@@ -157,16 +222,17 @@ const useVideoForm = (): UseVideoFormResult => {
   }, [applyImageFile, resolvedSize]);
 
   useEffect(() => {
-    if (!originalImageFile) return;
+    if (!originalImageFile || imageHandlingMode !== "crop") return;
     applyCroppedImage(originalImageFile, resolvedSize).catch(() => {
       /* ignore recrop errors */
     });
-  }, [originalImageFile, resolvedSize, applyCroppedImage]);
+  }, [originalImageFile, resolvedSize, applyCroppedImage, imageHandlingMode]);
 
   const resetImage = useCallback(() => {
     setImageFile(null);
     setOriginalImageFile(null);
     clearImagePreview();
+    setOriginalImageMeta(null);
   }, [clearImagePreview]);
 
   const clearForm = useCallback(() => {
@@ -200,15 +266,20 @@ const useVideoForm = (): UseVideoFormResult => {
     remixId,
     setRemixId,
     imageFile,
+    originalImageFile,
     imagePreviewUrl,
     imagePreviewMeta,
+    originalImageMeta,
     handleImageSelect,
     applyImageFile,
     handleGeneratedImageDataUrl,
     handleGeneratedImageUrl,
+    applyPreparedImage,
     clearForm,
     applyVideoToForm,
     sizeOptionGroups,
+    imageHandlingMode,
+    setImageHandlingMode,
   };
 };
 

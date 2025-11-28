@@ -66,6 +66,111 @@ export const cropImageToCover = (
   img.src = url;
 });
 
+export interface ImageDimensions {
+  width: number;
+  height: number;
+}
+
+export const readImageDimensions = (file: File): Promise<ImageDimensions> => new Promise((resolve, reject) => {
+  const img = new Image();
+  const url = URL.createObjectURL(file);
+
+  img.onload = () => {
+    URL.revokeObjectURL(url);
+    resolve({
+      width: img.naturalWidth || img.width,
+      height: img.naturalHeight || img.height,
+    });
+  };
+
+  img.onerror = () => {
+    URL.revokeObjectURL(url);
+    reject(new Error("Unable to read image dimensions"));
+  };
+
+  img.src = url;
+});
+
+export const fileToPreviewDataUrl = async (
+  file: File,
+  maxSize = 640,
+  mimeType = "image/png",
+): Promise<string> => {
+  const blobUrl = URL.createObjectURL(file);
+  const img = new Image();
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error("Unable to load image"));
+      img.src = blobUrl;
+    });
+    const width = img.naturalWidth || img.width;
+    const height = img.naturalHeight || img.height;
+    if (!width || !height) throw new Error("Missing image dimensions");
+
+    const scale = Math.min(1, maxSize / Math.max(width, height));
+    const targetWidth = Math.max(1, Math.round(width * scale));
+    const targetHeight = Math.max(1, Math.round(height * scale));
+
+    const canvas = document.createElement("canvas");
+    canvas.width = targetWidth;
+    canvas.height = targetHeight;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas context unavailable");
+    ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+
+    return canvas.toDataURL(mimeType);
+  } finally {
+    URL.revokeObjectURL(blobUrl);
+  }
+};
+
+export const resizeImageToDimensions = (
+  file: File,
+  targetWidth: number,
+  targetHeight: number,
+  mimeType = "image/png",
+): Promise<File> => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => {
+    const result = reader.result;
+    if (typeof result !== "string") {
+      reject(new Error("Unsupported image data"));
+      return;
+    }
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = targetWidth;
+      canvas.height = targetHeight;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        reject(new Error("Canvas context unavailable"));
+        return;
+      }
+      ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+      canvas.toBlob(
+        (blob) => {
+          if (!blob) {
+            reject(new Error("Failed to resize image"));
+            return;
+          }
+          const ext = mimeType.split("/")[1] || "png";
+          const baseName = file.name.replace(/\.[^.]+$/, "");
+          resolve(new File([blob], `${baseName}-${targetWidth}x${targetHeight}.${ext}`, { type: mimeType }));
+        },
+        mimeType,
+        0.95,
+      );
+    };
+    img.onerror = () => reject(new Error("Unable to load image"));
+    img.src = result;
+  };
+  reader.onerror = () => reject(reader.error || new Error("Failed to read image"));
+  reader.readAsDataURL(file);
+});
+
 export const dataUrlToFile = async (
   dataUrl: string,
   filename = "generated.png",

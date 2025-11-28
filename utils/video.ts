@@ -48,6 +48,9 @@ export interface VideoItem extends Record<string, unknown> {
   downloaded: boolean;
   image_input_required: boolean;
   error: unknown;
+  uploaded_image_url?: string | null;
+  used_image_url?: string | null;
+  image_processing_mode?: string | null;
 }
 
 const coerceProgressPercent = (value: unknown): number | null => {
@@ -215,6 +218,9 @@ export const normalizeVideo = (
     : typeof fallbackSource.download_url === "string"
       ? fallbackSource.download_url
       : null;
+  const uploaded_image_url = (source.uploaded_image_url ?? fallbackSource.uploaded_image_url ?? null) as string | null;
+  const used_image_url = (source.used_image_url ?? fallbackSource.used_image_url ?? null) as string | null;
+  const image_processing_mode = (source.image_processing_mode ?? fallbackSource.image_processing_mode ?? null) as string | null;
   let progress = coerceProgressPercent(source.progress ?? fallbackSource.progress ?? null);
 
   let finalCompletedAt = completedAt;
@@ -256,6 +262,9 @@ export const normalizeVideo = (
     download_url,
     downloaded,
     image_input_required,
+    uploaded_image_url,
+    used_image_url,
+    image_processing_mode,
     error,
   } satisfies VideoItem;
 };

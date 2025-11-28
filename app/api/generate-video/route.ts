@@ -129,6 +129,15 @@ export async function POST(request: Request) {
         typeof derivedStatus === "number" && derivedStatus > 0
           ? derivedStatus
           : response.status || 500;
+      console.error("[generate-video] upstream error", {
+        status,
+        endpoint,
+        model,
+        size,
+        seconds,
+        hasImage: Boolean(imageData?.data),
+        result,
+      });
       return Response.json({ error: { message } }, { status });
     }
 
