@@ -40,7 +40,10 @@ const gatherText = (value: unknown): string => {
 };
 
 const extractTextFromResponse = (response: unknown): string => {
-  const output = (response as { output_text?: string[] }).output_text;
+  const output = (response as { output_text?: string | string[] }).output_text;
+  if (typeof output === "string" && output.trim()) {
+    return output;
+  }
   if (Array.isArray(output) && output.length) {
     return output.join(" ");
   }
