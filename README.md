@@ -42,7 +42,8 @@ This app is meant to be used as a starting point to build Sora-powered video exp
 3. **Clone the repository:**
 
    ```bash
-   git clone https://github.com/openai/sora-starter-app.git
+   git clone https://github.com/openai/openai-sora-sample-app.git
+   cd openai-sora-sample-app
    ```
 
 4. **Install dependencies:**
